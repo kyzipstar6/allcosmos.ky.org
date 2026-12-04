@@ -69,11 +69,34 @@
         .legend .present::before { color: #aaccff; }
         .legend .past::before { color: #ffaa66; }
         .legend .future::before { color: #66ffcc; }
+
+        .extra-panel {
+            width: min(100%, 980px); background: #0b1425; border: 1px solid #1e2a44;
+            border-radius: 18px; padding: 14px 18px; margin: 8px 0;
+            box-shadow: 0 8px 24px rgba(0,0,0,.24);
+        }
+        .extra-title { color: #b8c9e8; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 9px; }
+        .timeline-row, .nav-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+        .timeline-row input[type=range] { flex:1; min-width:180px; accent-color:#79d9bd; }
+        .timeline-readout { min-width:130px; text-align:center; color:#8de0c1; font-variant-numeric:tabular-nums; }
+        .nav-readout { color:#8de0c1; font: 12px/1.6 ui-monospace,Consolas,monospace; overflow-wrap:anywhere; }
+        .star-info { color:#b9c9e3; font-size:.86rem; line-height:1.55; min-height:24px; }
+        .star-info strong { color:#e4edff; }
+        .hint { color:#7588aa; font-size:.76rem; margin-top:7px; }
+        @media (max-width: 860px) {
+            body { padding: 10px; justify-content:flex-start; }
+            .sky-pane-wrapper { width:100%; padding:5px; }
+            .sky-viewport { width:100%; height:min(62vw,500px); min-height:300px; }
+            #skyCanvas { height:100%; }
+            .controls-group { border-radius:18px; }
+            h1 { font-size:1.55rem; }
+        }
+
     </style>
 </head>
 <body>
     <h1>Constel·lacions · Passat i Futur</h1>
-    <div class="subtitle">Perspectiva 41°N 0°E · RA realista 0h–24h · Passa el ratolí per les vores per desplaçar el cel</div>
+    <div class="subtitle">Perspectiva esquemàtica 41°N 0°E · RA 0h–24h · Moviment propi en mas/any · Passa el ratolí per les vores per desplaçar el cel</div>
 
     <div class="sky-pane-wrapper">
         <div class="sky-viewport" id="viewport">
@@ -128,6 +151,32 @@
         <span class="future">Futur</span>
     </div>
 
+    <section class="extra-panel" aria-label="Control temporal">
+        <div class="extra-title">Línia temporal contínua · moviment estel·lar</div>
+        <div class="timeline-row">
+            <button id="playTimeline">▶ Reproduir</button>
+            <button id="pauseTimeline">Ⅱ Pausa</button>
+            <button id="presentTimeline">0 Ma</button>
+            <input id="epochSlider" type="range" min="-300" max="300" step="0.1" value="0" aria-label="Època en milions d'anys">
+            <span class="timeline-readout" id="epochReadout">0,0 Ma · Present</span>
+        </div>
+        <div class="hint">El selector superior conserva les grans èpoques geològiques; aquesta barra permet explorar amb precisió de −300 a +300 milions d'anys.</div>
+    </section>
+
+    <section class="extra-panel" aria-label="Informació de l'estrella seleccionada">
+        <div class="extra-title">Fitxa estel·lar</div>
+        <div class="star-info" id="starInfo">Fes clic sobre una estrella per consultar-ne el moviment propi, expressat en mil·lisegons d'arc per any (mas/any).</div>
+        <div class="hint">Les dades de moviment propi provenen del model ampliat. Les estrelles sense dada disponible mantenen el moviment esquemàtic original.</div>
+    </section>
+
+    <section class="extra-panel" aria-label="Simulació de navegació">
+        <div class="extra-title">Simulació de navegació espacial</div>
+        <div class="nav-row">
+            <div class="nav-readout" id="navigationReadout">Inicialitzant telemetria…</div>
+        </div>
+        <div class="hint">Tecles: Q/A (+/−0,5 m/s), W/S (+/−5,5), E/D (+/−55,5), R/F (+/−985,5), Z/H (+/−9850,5).</div>
+    </section>
+
     <script>
         (function() {
             // ---------- CONSTANTS ----------
@@ -152,7 +201,44 @@
             // ---------- CATÀLEG (15 constel·lacions, RA realista) ----------
             // S'han afegit Lleó (10.5h), Verge (13h) i Cranc (8.5h) per omplir el buit
             // entre l'Óssa Major (15h) i Orió (5.5h), i s'han ajustat algunes RA.
-            function star(x, y, driftX, driftY, name) { return { x, y, driftX, driftY, name: name || '' }; }
+
+            // Moviment propi en mas/any. S'utilitza només quan la identitat
+            // de l'estrella coincideix amb el catàleg del simulador Java.
+            // PMRA segueix la convenció mu_alpha*cos(dec).
+            const PROPER_MOTIONS = {
+                'Caph': [50.88, -32.13], 'Schedar': [523.5, -179.77],
+                'Gamma Cas': [25.17, -3.92], 'Ruchbah': [296.57, -49.22],
+                'Segin': [29.587, -18.387],
+
+                'Rigel': [1.31, 0.5], 'Betelgeuse': [26.42, 9.6],
+                'Bellatrix': [-8.11, -12.88], 'Alnilam': [1.49, -1.06],
+                'Alnitak': [1.0, 1.0], 'Saiph': [1.46, -1.28],
+                'Mintaka': [1.0, 1.0],
+
+                'Capella': [75.52, -427.11], 'Beta Aur': [-56.44, -0.95],
+                'Theta Aur': [43.63, -73.79], 'Iota Aur': [3.817, -17.786],
+                'Epsilon Aur': [-0.86, -2.66],
+
+                'Beta Cnc': [-46.82, -49.24], 'Delta Cnc': [-18.435, -227.813],
+                'Gamma Cnc': [-105.76, -39.157], 'Alpha Cnc': [42.181, -31.16],
+
+                'Regulus': [-248.73, 5.59], 'Denebola': [-497.68, -114.67],
+                'Algieba': [304.3, -154.28],
+
+                'Alderamin': [150.55, 49.09], 'Alfirk': [12.54, 8.39],
+                'Errai': [13.359, 5.275], 'Zeta Cep': [34.798, -13.904],
+                'Iota Cep': [15.35, 3.52],
+
+                // Dades identificables del catàleg de Taure; les altres
+                // estrelles del dibuix no tenen una correspondència segura.
+                'Gamma Tau': [115.29, -23.86],
+                'Epsilon Tau': [107.526, -36.2]
+            };
+            function star(x, y, driftX, driftY, name) {
+                const pm = PROPER_MOTIONS[name];
+                return { x, y, driftX, driftY, name: name || '',
+                         pmRA: pm ? pm[0] : null, pmDec: pm ? pm[1] : null };
+            }
 
             const CONSTELLATIONS = [
                 {
@@ -356,18 +442,47 @@
             const TOTAL_DURATION = DRAW_OLD_DURATION + MOVE_DURATION + DRAW_NEW_DURATION;
 
             // ---------- FACTOR TEMPORAL ----------
-            function getEraFactor(era) {
-                const factors = {
-                    hadean: -5.0, archean: -4.5, proterozoic: -3.8,
-                    cambrian: -2.8, ordovician: -2.5, silurian: -2.3,
-                    devonian: -2.1, carboniferous: -1.9, permian: -1.7,
-                    triassic: -1.5, jurassic: -1.3, cretaceous: -1.0,
-                    paleogene: -0.7, neogene: -0.3, quaternary: -0.05,
-                    present: 0,
-                    future200: 0.8, future400: 1.6, future600: 2.4,
-                    future800: 3.2, future1000: 4.0
+            function getEraMa(era) {
+                const epochs = {
+                    hadean: -4500, archean: -3500, proterozoic: -2000,
+                    cambrian: -541, ordovician: -485, silurian: -443,
+                    devonian: -419, carboniferous: -359, permian: -299,
+                    triassic: -252, jurassic: -201, cretaceous: -145,
+                    paleogene: -66, neogene: -23, quaternary: -2.6,
+                    present: 0, future200: 200, future400: 400,
+                    future600: 600, future800: 800, future1000: 1000
                 };
-                return factors[era] || 0;
+                return epochs[era] ?? 0;
+            }
+
+            // Conversió visual coherent amb el simulador Java:
+            // mas -> graus -> píxels, amb una escala deliberadament comprimida.
+            const MAS_PER_DEGREE = 3600000;
+            const DEGREES_TO_PIXELS = 0.0036;
+
+            function starAtEpoch(cons, s, epochMa) {
+                if (Number.isFinite(s.pmRA) && Number.isFinite(s.pmDec)) {
+                    const elapsedYears = epochMa * 1000000;
+                    const dxMas = s.pmRA * elapsedYears;
+                    const dyMas = s.pmDec * elapsedYears;
+                    const dxPixels = (dxMas / MAS_PER_DEGREE) * DEGREES_TO_PIXELS;
+                    const dyPixels = (dyMas / MAS_PER_DEGREE) * DEGREES_TO_PIXELS;
+                    const localWidth = consWindowWidth(cons);
+                    return {
+                        x: s.x + dxPixels / localWidth,
+                        y: s.y - dyPixels / VIEW_H,
+                        name: s.name, pmRA: s.pmRA, pmDec: s.pmDec
+                    };
+                }
+
+                // Compatibilitat: les estrelles sense PM catalogat conserven
+                // el desplaçament esquemàtic de la versió anterior.
+                const legacyFactor = epochMa / 1000;
+                return {
+                    x: Math.min(0.95, Math.max(0.05, s.x + s.driftX * legacyFactor)),
+                    y: Math.min(0.95, Math.max(0.05, s.y + s.driftY * legacyFactor)),
+                    name: s.name, pmRA: null, pmDec: null
+                };
             }
 
             function eraLabel(era) {
@@ -635,7 +750,7 @@
             function startEraAnimation(era) {
                 if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
 
-                const factor = getEraFactor(era);
+                const epochMa = getEraMa(era);
                 const startSnapshot = animStars.map(c => ({
                     id: c.id, name: c.name, raHours: c.raHours, widthHours: c.widthHours,
                     stars: c.stars.map(s => ({ ...s })),
@@ -643,11 +758,7 @@
                 }));
                 const targetSnapshot = CONSTELLATIONS.map(cons => ({
                     id: cons.id, name: cons.name, raHours: cons.raHours, widthHours: cons.widthHours,
-                    stars: cons.stars.map(s => ({
-                        x: Math.min(0.95, Math.max(0.05, s.x + s.driftX * factor)),
-                        y: Math.min(0.95, Math.max(0.05, s.y + s.driftY * factor)),
-                        name: s.name
-                    })),
+                    stars: cons.stars.map(s => starAtEpoch(cons, s, epochMa)),
                     lines: cons.lines.map(l => [...l])
                 }));
 
@@ -672,7 +783,8 @@
                             stars: c.stars.map((s, si) => ({
                                 x: s.x + (targetSnapshot[ci].stars[si].x - s.x) * p,
                                 y: s.y + (targetSnapshot[ci].stars[si].y - s.y) * p,
-                                name: s.name
+                                name: s.name, pmRA: targetSnapshot[ci].stars[si].pmRA,
+                                pmDec: targetSnapshot[ci].stars[si].pmDec
                             })),
                             lines: c.lines.map(l => [...l])
                         }));
@@ -697,6 +809,140 @@
                 animationId = requestAnimationFrame(step);
             }
 
+
+            // ---------- CONTROL CONTINU DE L'ÈPOCA ----------
+            const epochSlider = document.getElementById('epochSlider');
+            const epochReadout = document.getElementById('epochReadout');
+            const starInfo = document.getElementById('starInfo');
+            const navigationReadout = document.getElementById('navigationReadout');
+            let continuousEpoch = 0;
+            let timelinePlaying = false;
+            let lastTimelineFrame = 0;
+            const timelineSpeed = 5; // Ma per segon
+
+            function formatEpoch(value) {
+                if (Math.abs(value) < 0.05) return '0,0 Ma · Present';
+                return `${Math.abs(value).toFixed(1).replace('.', ',')} Ma · ${value < 0 ? 'abans' : 'després del present'}`;
+            }
+            function setContinuousEpoch(value) {
+                continuousEpoch = Math.max(-300, Math.min(300, value));
+                epochSlider.value = continuousEpoch;
+                epochReadout.textContent = formatEpoch(continuousEpoch);
+                const pseudoEra = continuousEpoch < 0 ? 'past' : continuousEpoch > 0 ? 'future' : 'present';
+                const epochSnapshot = CONSTELLATIONS.map(cons => ({
+                    id: cons.id, name: cons.name, raHours: cons.raHours, widthHours: cons.widthHours,
+                    stars: cons.stars.map(s => starAtEpoch(cons, s, continuousEpoch)),
+                    lines: cons.lines.map(l => [...l])
+                }));
+                animStars = epochSnapshot;
+                currentEra = pseudoEra;
+                drawAllConstellations(1, 'idle');
+                statusMsg.textContent = `Moviment propi · ${formatEpoch(continuousEpoch)}`;
+            }
+            epochSlider.addEventListener('input', () => {
+                timelinePlaying = false;
+                setContinuousEpoch(Number(epochSlider.value));
+            });
+            document.getElementById('playTimeline').addEventListener('click', () => {
+                timelinePlaying = true;
+                lastTimelineFrame = 0;
+            });
+            document.getElementById('pauseTimeline').addEventListener('click', () => timelinePlaying = false);
+            document.getElementById('presentTimeline').addEventListener('click', () => {
+                timelinePlaying = false;
+                eraSelect.value = 'present';
+                setContinuousEpoch(0);
+            });
+            function timelineFrame(now) {
+                if (timelinePlaying) {
+                    if (lastTimelineFrame) {
+                        const dt = Math.min(0.1, (now - lastTimelineFrame) / 1000);
+                        let next = continuousEpoch + dt * timelineSpeed;
+                        if (next >= 300) { next = 300; timelinePlaying = false; }
+                        setContinuousEpoch(next);
+                    }
+                    lastTimelineFrame = now;
+                }
+                requestAnimationFrame(timelineFrame);
+            }
+            requestAnimationFrame(timelineFrame);
+
+            // Selecció d'estrelles al llenç.
+            let selectedStar = null;
+            canvas.addEventListener('click', event => {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                const x = (event.clientX - rect.left) * scaleX - getPaneTranslateX();
+                const y = (event.clientY - rect.top) * scaleY;
+                let nearest = null, best = 15;
+                animStars.forEach(cons => cons.stars.forEach(s => {
+                    const sx = starToPaneX(cons, s.x), sy = starToPaneY(s.y);
+                    const d = Math.hypot(x - sx, y - sy);
+                    if (d < best) { best = d; nearest = { star: s, cons }; }
+                }));
+                selectedStar = nearest;
+                if (!nearest) {
+                    starInfo.textContent = 'Cap estrella seleccionada. Fes clic a prop d’una estrella.';
+                } else {
+                    const s = nearest.star;
+                    const pm = Number.isFinite(s.pmRA) && Number.isFinite(s.pmDec)
+                        ? `PM RA: <strong>${s.pmRA.toFixed(3)} mas/any</strong> · PM Dec: <strong>${s.pmDec.toFixed(3)} mas/any</strong>`
+                        : 'Moviment propi catalogat: no disponible; es mostra el moviment esquemàtic original.';
+                    starInfo.innerHTML = `<strong>${s.name}</strong> · ${nearest.cons.name}<br>${pm}<br>Època: ${formatEpoch(continuousEpoch)}`;
+                }
+            });
+
+            // ---------- TELEMETRIA DE NAVEGACIÓ ----------
+            let spacecraftSpeed = 299000000;
+            let travelledDistance = 220000000000;
+            const AU_METRES = 149600000000;
+            const EARTH_DIAMETER_KM = 12756;
+            const navTargets = [
+                ['Mart', 230000000000, 10000000000],
+                ['Júpiter', 5.2 * AU_METRES, 100000000000],
+                ['Saturn', 8.59 * AU_METRES, 100000000000],
+                ['Urà', 19 * AU_METRES, 100000000000],
+                ['Neptú', 29.1 * AU_METRES, 100000000000],
+                ['Alfa del Centaure A/B', 4.33 * 63241 * AU_METRES, 100000000000]
+            ];
+            function updateNavigation() {
+                const km = travelledDistance / 1000;
+                let approaching = 'Cap objectiu dins la finestra d’aproximació';
+                for (const [name, distance, window] of navTargets) {
+                    if (travelledDistance >= distance - window && travelledDistance <= distance) {
+                        approaching = `Aproximació a ${name}`;
+                        break;
+                    }
+                }
+                navigationReadout.textContent =
+                    `Velocitat: ${spacecraftSpeed.toFixed(1)} m/s  |  Distància: ${km.toExponential(3)} km  |  ` +
+                    `${(travelledDistance / AU_METRES).toFixed(3)} UA  |  ` +
+                    `${(km / EARTH_DIAMETER_KM).toFixed(1)} diàmetres terrestres  |  ${approaching}`;
+            }
+            document.addEventListener('keydown', event => {
+                if (event.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
+                const changes = { q: 0.5, a: -0.5, w: 5.5, s: -5.5, e: 55.5, d: -55.5,
+                                  r: 985.5, f: -985.5, z: 9850.5, h: -9850.5 };
+                const change = changes[event.key.toLowerCase()];
+                if (change !== undefined) {
+                    spacecraftSpeed = Math.max(0, spacecraftSpeed + change);
+                    updateNavigation();
+                }
+            });
+            let lastNavFrame = 0;
+            function navigationFrame(now) {
+                if (lastNavFrame) {
+                    const dt = Math.min(0.25, (now - lastNavFrame) / 1000);
+                    travelledDistance += spacecraftSpeed * dt;
+                    updateNavigation();
+                }
+                lastNavFrame = now;
+                requestAnimationFrame(navigationFrame);
+            }
+            updateNavigation();
+            requestAnimationFrame(navigationFrame);
+
             // ---------- INICIALITZACIÓ ----------
             function init() {
                 const initialRA = 12;
@@ -718,6 +964,8 @@
                 if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
                 currentEra = 'present';
                 eraSelect.value = 'present';
+                timelinePlaying = false;
+                setContinuousEpoch(0);
                 animStars = CONSTELLATIONS.map(c => ({
                     id: c.id, name: c.name, raHours: c.raHours, widthHours: c.widthHours,
                     stars: c.stars.map(s => ({ ...s })),
